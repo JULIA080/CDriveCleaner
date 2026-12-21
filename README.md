@@ -1,4 +1,4 @@
-# C盘清理 (CDriveCleaner / DiskCacheCheck)
+# C盘清理 (CDriveCleaner)
 
 <p align="center">
   <img src="icon/preview_original.png" alt="C盘清理图标" width="96" />
