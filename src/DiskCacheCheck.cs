@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -17,8 +18,8 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("")]
 [assembly: AssemblyProduct("DiskCacheCheck (C盘清理)")]
 [assembly: AssemblyCopyright("Copyright © 2026 DiskCacheCheck Contributors")]
-[assembly: AssemblyVersion("1.2.0.0")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
 
 namespace DiskCacheCheck
 {
@@ -51,10 +52,233 @@ namespace DiskCacheCheck
         public ListViewItem Row;
     }
 
+    internal class DonutGauge : Control
+    {
+        private double percent = 0;
+        private string mainText = "0%";
+        private string subText = "C盘已用";
+        private Color arcColor = Color.FromArgb(0, 120, 212);
+
+        public DonutGauge()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
+                     ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            BackColor = Color.FromArgb(243, 246, 250);
+            Size = new Size(94, 94);
+        }
+
+        public void SetState(double pct, string main, string sub, Color color)
+        {
+            if (pct < 0) pct = 0;
+            if (pct > 100) pct = 100;
+            percent = pct;
+            mainText = main ?? "";
+            subText = sub ?? "";
+            arcColor = color;
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+
+            int side = Math.Min(Width, Height) - 12;
+            if (side < 24) return;
+            float x = (Width - side) / 2f;
+            float y = (Height - side) / 2f;
+            float thickness = Math.Max(7f, side * 0.11f);
+            RectangleF rect = new RectangleF(x, y, side, side);
+
+            using (Pen trackPen = new Pen(Color.FromArgb(224, 231, 240), thickness))
+            {
+                g.DrawArc(trackPen, rect, 0, 360);
+            }
+
+            if (percent > 0.2)
+            {
+                using (Pen arcPen = new Pen(arcColor, thickness))
+                {
+                    arcPen.StartCap = LineCap.Round;
+                    arcPen.EndCap = LineCap.Round;
+                    float sweep = (float)(360.0 * percent / 100.0);
+                    g.DrawArc(arcPen, rect, -90f, sweep);
+                }
+            }
+
+            using (StringFormat sf = new StringFormat())
+            {
+                sf.Alignment = StringAlignment.Center;
+                sf.LineAlignment = StringAlignment.Center;
+
+                float mainFontSize = Math.Max(9.5f, side * 0.16f);
+                float subFontSize = Math.Max(7.5f, side * 0.095f);
+
+                using (Font fMain = new Font("Microsoft YaHei UI", mainFontSize, FontStyle.Bold))
+                using (SolidBrush bMain = new SolidBrush(Color.FromArgb(30, 41, 59)))
+                {
+                    RectangleF rMain = new RectangleF(0, y + side * 0.23f, Width, side * 0.34f);
+                    g.DrawString(mainText, fMain, bMain, rMain, sf);
+                }
+
+                using (Font fSub = new Font("Microsoft YaHei UI", subFontSize))
+                using (SolidBrush bSub = new SolidBrush(Color.FromArgb(100, 116, 139)))
+                {
+                    RectangleF rSub = new RectangleF(0, y + side * 0.54f, Width, side * 0.24f);
+                    g.DrawString(subText, fSub, bSub, rSub, sf);
+                }
+            }
+        }
+    }
+
+    internal class StatCard : Control
+    {
+        private string titleText = "";
+        private string valueText = "--";
+        private string subText = "";
+        private Color accentColor = Color.FromArgb(0, 120, 212);
+
+        public StatCard()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
+                     ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            BackColor = Color.FromArgb(243, 246, 250);
+            Margin = new Padding(6, 4, 6, 4);
+        }
+
+        public void SetData(string title, string value, string sub, Color accent)
+        {
+            titleText = title ?? "";
+            valueText = value ?? "";
+            subText = sub ?? "";
+            accentColor = accent;
+            Invalidate();
+        }
+
+        private static GraphicsPath CreateRoundedRect(RectangleF r, float radius)
+        {
+            GraphicsPath p = new GraphicsPath();
+            float d = radius * 2f;
+            p.AddArc(r.X, r.Y, d, d, 180, 90);
+            p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            p.CloseFigure();
+            return p;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+
+            RectangleF cardRect = new RectangleF(1, 1, Width - 3, Height - 3);
+            if (cardRect.Width < 20 || cardRect.Height < 20) return;
+
+            using (GraphicsPath path = CreateRoundedRect(cardRect, 10f))
+            using (SolidBrush bg = new SolidBrush(Color.White))
+            using (Pen border = new Pen(Color.FromArgb(226, 232, 240), 1f))
+            {
+                g.FillPath(bg, path);
+                g.DrawPath(border, path);
+            }
+
+            // Left colored accent pill
+            using (GraphicsPath bar = CreateRoundedRect(new RectangleF(10, 14, 4, Math.Max(16, Height - 28)), 2f))
+            using (SolidBrush ab = new SolidBrush(accentColor))
+            {
+                g.FillPath(ab, bar);
+            }
+
+            float left = 22f;
+            float availW = Math.Max(20f, Width - left - 10f);
+
+            using (StringFormat sf = new StringFormat())
+            {
+                sf.Trimming = StringTrimming.EllipsisCharacter;
+                sf.FormatFlags = StringFormatFlags.NoWrap;
+
+                using (Font fTitle = new Font("Microsoft YaHei UI", 8.5f))
+                using (SolidBrush bTitle = new SolidBrush(Color.FromArgb(100, 116, 139)))
+                {
+                    g.DrawString(titleText, fTitle, bTitle, new RectangleF(left, 11f, availW, 18f), sf);
+                }
+
+                using (Font fVal = new Font("Microsoft YaHei UI", 13f, FontStyle.Bold))
+                using (SolidBrush bVal = new SolidBrush(Color.FromArgb(15, 23, 42)))
+                {
+                    g.DrawString(valueText, fVal, bVal, new RectangleF(left, 31f, availW, 28f), sf);
+                }
+
+                using (Font fSub = new Font("Microsoft YaHei UI", 8f))
+                using (SolidBrush bSub = new SolidBrush(Color.FromArgb(120, 134, 152)))
+                {
+                    g.DrawString(subText, fSub, bSub, new RectangleF(left, 61f, availW, 18f), sf);
+                }
+            }
+        }
+    }
+
+    internal class SlimProgressBar : Control
+    {
+        private double percent = 0;
+        private Color fillColor = Color.FromArgb(0, 120, 212);
+
+        public SlimProgressBar()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
+                     ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            BackColor = Color.FromArgb(243, 246, 250);
+            Height = 8;
+        }
+
+        public void SetProgress(double pct, Color color)
+        {
+            if (pct < 0) pct = 0;
+            if (pct > 100) pct = 100;
+            percent = pct;
+            fillColor = color;
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+
+            int padX = 14;
+            int barW = Width - padX * 2;
+            int barH = 5;
+            if (barW <= 0) return;
+            int y = (Height - barH) / 2;
+
+            using (SolidBrush track = new SolidBrush(Color.FromArgb(226, 232, 240)))
+            {
+                g.FillRectangle(track, padX, y, barW, barH);
+            }
+
+            if (percent > 0.1)
+            {
+                int fillW = Math.Max(4, (int)Math.Round(barW * percent / 100.0));
+                if (fillW > barW) fillW = barW;
+                using (SolidBrush fill = new SolidBrush(fillColor))
+                {
+                    g.FillRectangle(fill, padX, y, fillW, barH);
+                }
+            }
+        }
+    }
+
     public class MainForm : Form
     {
         private ListView lv;
-        private Label lbDisk;
+        private DonutGauge gauge;
+        private StatCard cardDisk;
+        private StatCard cardFree;
+        private StatCard cardClean;
+        private SlimProgressBar progressBar;
         private Label lbStatus;
         private TextBox txtLog;
         private Button btnScan;
@@ -77,6 +301,7 @@ namespace DiskCacheCheck
         private bool suppressCheckEvents = false;
         private string systemDriveRoot;
         private string systemDriveLetter;
+        private double lastDiskUsedPct = 0;
 
         #region Win32 P/Invoke
 
@@ -151,13 +376,13 @@ namespace DiskCacheCheck
             if (string.IsNullOrEmpty(systemDriveRoot)) systemDriveRoot = @"C:\";
             systemDriveLetter = systemDriveRoot.Substring(0, 1).ToUpperInvariant();
 
-            Text = systemDriveLetter + "盘清理 v1.2";
+            Text = systemDriveLetter + "盘清理 v1.3";
             AutoScaleMode = AutoScaleMode.Font;
             Font = new Font("Microsoft YaHei UI", 9F);
-            ClientSize = new Size(1000, 660);
-            MinimumSize = new Size(880, 560);
+            ClientSize = new Size(1020, 710);
+            MinimumSize = new Size(900, 600);
             StartPosition = FormStartPosition.CenterScreen;
-            BackColor = Color.FromArgb(246, 247, 249);
+            BackColor = Color.FromArgb(243, 246, 250);
 
             try
             {
@@ -273,55 +498,102 @@ namespace DiskCacheCheck
             items.Add(it);
         }
 
+        private static void StyleSecondaryButton(Button btn)
+        {
+            btn.FlatStyle = FlatStyle.Flat;
+            btn.BackColor = Color.White;
+            btn.ForeColor = Color.FromArgb(30, 41, 59);
+            btn.FlatAppearance.BorderColor = Color.FromArgb(203, 213, 225);
+            btn.FlatAppearance.BorderSize = 1;
+            btn.FlatAppearance.MouseOverBackColor = Color.FromArgb(241, 245, 249);
+            btn.Cursor = Cursors.Hand;
+        }
+
+        private static void StylePrimaryButton(Button btn)
+        {
+            btn.FlatStyle = FlatStyle.Flat;
+            btn.BackColor = Color.FromArgb(0, 120, 212);
+            btn.ForeColor = Color.White;
+            btn.FlatAppearance.BorderSize = 0;
+            btn.FlatAppearance.MouseOverBackColor = Color.FromArgb(16, 110, 190);
+            btn.Cursor = Cursors.Hand;
+        }
+
         private void BuildUi()
         {
-            // Top bar
-            Panel top = new Panel();
-            top.Dock = DockStyle.Top;
-            top.Height = 56;
-            top.BackColor = Color.White;
-            top.Padding = new Padding(14, 10, 14, 10);
+            // Top Dashboard (Donut Gauge + 3 Stat Cards + Action Buttons)
+            TableLayoutPanel topDash = new TableLayoutPanel();
+            topDash.Dock = DockStyle.Top;
+            topDash.Height = 108;
+            topDash.BackColor = Color.FromArgb(243, 246, 250);
+            topDash.Padding = new Padding(12, 8, 12, 6);
+            topDash.ColumnCount = 5;
+            topDash.RowCount = 1;
+            topDash.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 102));
+            topDash.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33F));
+            topDash.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33F));
+            topDash.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.34F));
+            topDash.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 152));
+            topDash.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
-            FlowLayoutPanel topBtns = new FlowLayoutPanel();
-            topBtns.Dock = DockStyle.Right;
-            topBtns.AutoSize = true;
-            topBtns.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            topBtns.FlowDirection = FlowDirection.RightToLeft;
-            topBtns.WrapContents = false;
-            topBtns.Padding = new Padding(0, 2, 0, 0);
+            gauge = new DonutGauge();
+            gauge.Dock = DockStyle.Fill;
+            gauge.Margin = new Padding(0, 0, 6, 0);
+            topDash.Controls.Add(gauge, 0, 0);
 
-            btnAdmin = new Button();
-            btnAdmin.Text = "以管理员身份重启";
-            btnAdmin.AutoSize = true;
-            btnAdmin.MinimumSize = new Size(136, 30);
-            btnAdmin.Margin = new Padding(8, 0, 0, 0);
-            btnAdmin.Click += delegate { RelaunchAsAdmin(); };
-            topBtns.Controls.Add(btnAdmin);
+            cardDisk = new StatCard();
+            cardDisk.Dock = DockStyle.Fill;
+            cardDisk.SetData(systemDriveLetter + " 盘总容量", "读取中…", "", Color.FromArgb(0, 120, 212));
+            topDash.Controls.Add(cardDisk, 1, 0);
+
+            cardFree = new StatCard();
+            cardFree.Dock = DockStyle.Fill;
+            cardFree.SetData("剩余可用空间", "读取中…", "", Color.FromArgb(16, 185, 129));
+            topDash.Controls.Add(cardFree, 2, 0);
+
+            cardClean = new StatCard();
+            cardClean.Dock = DockStyle.Fill;
+            cardClean.SetData("发现可清理缓存", "扫描中…", "已勾选 0 项", Color.FromArgb(99, 102, 241));
+            topDash.Controls.Add(cardClean, 3, 0);
+
+            TableLayoutPanel topBtnStack = new TableLayoutPanel();
+            topBtnStack.Dock = DockStyle.Fill;
+            topBtnStack.ColumnCount = 1;
+            topBtnStack.RowCount = 2;
+            topBtnStack.Padding = new Padding(6, 4, 0, 4);
+            topBtnStack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            topBtnStack.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
+            topBtnStack.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
 
             btnScan = new Button();
             btnScan.Text = "重新扫描";
-            btnScan.AutoSize = true;
-            btnScan.MinimumSize = new Size(96, 30);
-            btnScan.Margin = new Padding(8, 0, 0, 0);
+            btnScan.Dock = DockStyle.Fill;
+            btnScan.Margin = new Padding(0, 0, 0, 4);
+            StylePrimaryButton(btnScan);
             btnScan.Click += delegate { StartScan(); };
-            topBtns.Controls.Add(btnScan);
+            topBtnStack.Controls.Add(btnScan, 0, 0);
 
-            lbDisk = new Label();
-            lbDisk.AutoSize = false;
-            lbDisk.Dock = DockStyle.Fill;
-            lbDisk.TextAlign = ContentAlignment.MiddleLeft;
-            lbDisk.Font = new Font("Microsoft YaHei UI", 10.5F, FontStyle.Bold);
-            lbDisk.Text = "正在读取磁盘信息…";
+            btnAdmin = new Button();
+            btnAdmin.Text = "以管理员身份重启";
+            btnAdmin.Dock = DockStyle.Fill;
+            btnAdmin.Margin = new Padding(0, 4, 0, 0);
+            StyleSecondaryButton(btnAdmin);
+            btnAdmin.Click += delegate { RelaunchAsAdmin(); };
+            topBtnStack.Controls.Add(btnAdmin, 0, 1);
 
-            top.Controls.Add(lbDisk);
-            top.Controls.Add(topBtns);
+            topDash.Controls.Add(topBtnStack, 4, 0);
+
+            // Slim horizontal progress bar right under dashboard
+            progressBar = new SlimProgressBar();
+            progressBar.Dock = DockStyle.Top;
+            progressBar.Height = 10;
 
             // Bottom panel
             Panel bottom = new Panel();
             bottom.Dock = DockStyle.Bottom;
-            bottom.Height = 232;
+            bottom.Height = 230;
             bottom.BackColor = Color.White;
-            bottom.Padding = new Padding(14, 8, 14, 10);
+            bottom.Padding = new Padding(14, 10, 14, 10);
 
             // Row 1: mode radios
             FlowLayoutPanel rowMode = new FlowLayoutPanel();
@@ -363,36 +635,36 @@ namespace DiskCacheCheck
             btnAll = new Button();
             btnAll.Text = "全选安全项";
             btnAll.AutoSize = true;
-            btnAll.MinimumSize = new Size(104, 30);
+            btnAll.MinimumSize = new Size(104, 32);
             btnAll.Margin = new Padding(0, 0, 8, 0);
+            StyleSecondaryButton(btnAll);
             btnAll.Click += delegate { CheckAll(true); };
             rowActions.Controls.Add(btnAll);
 
             btnNone = new Button();
             btnNone.Text = "全部取消";
             btnNone.AutoSize = true;
-            btnNone.MinimumSize = new Size(88, 30);
+            btnNone.MinimumSize = new Size(88, 32);
             btnNone.Margin = new Padding(0, 0, 8, 0);
+            StyleSecondaryButton(btnNone);
             btnNone.Click += delegate { CheckAll(false); };
             rowActions.Controls.Add(btnNone);
 
             btnClean = new Button();
             btnClean.Text = "开始清理选中项";
             btnClean.AutoSize = true;
-            btnClean.MinimumSize = new Size(142, 32);
+            btnClean.MinimumSize = new Size(146, 32);
             btnClean.Margin = new Padding(0, 0, 8, 0);
-            btnClean.BackColor = Color.FromArgb(0, 120, 212);
-            btnClean.ForeColor = Color.White;
-            btnClean.FlatStyle = FlatStyle.Flat;
-            btnClean.FlatAppearance.BorderSize = 0;
+            StylePrimaryButton(btnClean);
             btnClean.Click += delegate { StartClean(); };
             rowActions.Controls.Add(btnClean);
 
             btnCancel = new Button();
             btnCancel.Text = "取消操作";
             btnCancel.AutoSize = true;
-            btnCancel.MinimumSize = new Size(92, 30);
+            btnCancel.MinimumSize = new Size(92, 32);
             btnCancel.Margin = new Padding(0, 0, 8, 0);
+            StyleSecondaryButton(btnCancel);
             btnCancel.Enabled = false;
             btnCancel.Click += delegate { RequestCancel(); };
             rowActions.Controls.Add(btnCancel);
@@ -400,8 +672,9 @@ namespace DiskCacheCheck
             btnTrash = new Button();
             btnTrash.Text = "打开回收站";
             btnTrash.AutoSize = true;
-            btnTrash.MinimumSize = new Size(102, 30);
+            btnTrash.MinimumSize = new Size(102, 32);
             btnTrash.Margin = new Padding(0, 0, 14, 0);
+            StyleSecondaryButton(btnTrash);
             btnTrash.Click += delegate { try { Process.Start("explorer.exe", "shell:RecycleBinFolder"); } catch { } };
             rowActions.Controls.Add(btnTrash);
 
@@ -409,7 +682,7 @@ namespace DiskCacheCheck
             chkShowEmpty.Text = "显示未安装软件的空项";
             chkShowEmpty.AutoSize = true;
             chkShowEmpty.Checked = false;
-            chkShowEmpty.Margin = new Padding(4, 6, 0, 0);
+            chkShowEmpty.Margin = new Padding(4, 7, 0, 0);
             chkShowEmpty.CheckedChanged += delegate { RebuildListView(); };
             rowActions.Controls.Add(chkShowEmpty);
 
@@ -419,7 +692,7 @@ namespace DiskCacheCheck
             lbStatus.Dock = DockStyle.Top;
             lbStatus.Height = 24;
             lbStatus.TextAlign = ContentAlignment.MiddleLeft;
-            lbStatus.ForeColor = Color.FromArgb(80, 80, 80);
+            lbStatus.ForeColor = Color.FromArgb(71, 85, 105);
             lbStatus.Text = "准备就绪（右键列表项可打开所在目录）";
 
             // Row 4: log textbox
@@ -428,7 +701,9 @@ namespace DiskCacheCheck
             txtLog.Multiline = true;
             txtLog.ReadOnly = true;
             txtLog.ScrollBars = ScrollBars.Vertical;
-            txtLog.BackColor = Color.FromArgb(250, 250, 250);
+            txtLog.BackColor = Color.FromArgb(248, 250, 252);
+            txtLog.ForeColor = Color.FromArgb(51, 65, 85);
+            txtLog.BorderStyle = BorderStyle.FixedSingle;
             txtLog.Font = new Font("Consolas", 9F);
 
             // Add bottom children in reverse Dock priority order
@@ -447,6 +722,12 @@ namespace DiskCacheCheck
             lvMenu.Items.Add(miCopyPath);
             lvMenu.Opening += new CancelEventHandler(OnLvMenuOpening);
 
+            // Padded container for ListView
+            Panel lvWrap = new Panel();
+            lvWrap.Dock = DockStyle.Fill;
+            lvWrap.BackColor = Color.FromArgb(243, 246, 250);
+            lvWrap.Padding = new Padding(14, 4, 14, 10);
+
             // ListView
             lv = new ListView();
             lv.Dock = DockStyle.Fill;
@@ -455,6 +736,8 @@ namespace DiskCacheCheck
             lv.FullRowSelect = true;
             lv.GridLines = false;
             lv.HideSelection = false;
+            lv.BorderStyle = BorderStyle.FixedSingle;
+            lv.BackColor = Color.White;
             lv.HeaderStyle = ColumnHeaderStyle.Nonclickable;
             lv.ContextMenuStrip = lvMenu;
             lv.Columns.Add("项目", 250, HorizontalAlignment.Left);
@@ -463,11 +746,13 @@ namespace DiskCacheCheck
             lv.Columns.Add("说明", 540, HorizontalAlignment.Left);
             lv.ItemCheck += new ItemCheckEventHandler(OnLvItemCheck);
             lv.ItemChecked += new ItemCheckedEventHandler(OnLvItemChecked);
+            lvWrap.Controls.Add(lv);
 
             // Add form controls in reverse Dock priority order
-            Controls.Add(lv);
+            Controls.Add(lvWrap);
             Controls.Add(bottom);
-            Controls.Add(top);
+            Controls.Add(progressBar);
+            Controls.Add(topDash);
 
             RebuildListView();
 
@@ -742,19 +1027,49 @@ namespace DiskCacheCheck
             UpdateTotals();
         }
 
+        private Color GetDiskUsageColor(double usedPct)
+        {
+            if (usedPct >= 85.0) return Color.FromArgb(239, 68, 68);
+            if (usedPct >= 70.0) return Color.FromArgb(245, 158, 11);
+            return Color.FromArgb(0, 120, 212);
+        }
+
+        private void RestoreDiskGauge()
+        {
+            if (gauge == null) return;
+            gauge.SetState(lastDiskUsedPct, lastDiskUsedPct.ToString("0") + "%",
+                systemDriveLetter + "盘已用", GetDiskUsageColor(lastDiskUsedPct));
+        }
+
         private void UpdateTotals()
         {
-            long sum = 0;
+            long checkedSum = 0;
+            long totalFound = 0;
             int n = 0;
+            int nonEmptyCount = 0;
             foreach (CleanItem it in items)
             {
-                if (it.Row != null && it.IsChecked && it.Size > 0)
+                if (it.Size > 0)
                 {
-                    sum += it.Size;
-                    n++;
+                    if (!it.IsWarn) { totalFound += it.Size; nonEmptyCount++; }
+                    if (it.Row != null && it.IsChecked)
+                    {
+                        checkedSum += it.Size;
+                        n++;
+                    }
                 }
             }
-            lbStatus.Text = "已勾选 " + n + " 项，预计可释放 " + Fmt(sum) + "（被占用文件会自动跳过；右键可打开目录）";
+            if (cardClean != null)
+            {
+                string valText = n > 0 ? Fmt(checkedSum) : Fmt(totalFound);
+                string titleText = n > 0 ? "已勾选预计释放" : "发现安全可清理";
+                string subText = n > 0
+                    ? ("已勾选 " + n + " 项 / 共发现 " + Fmt(totalFound))
+                    : ("共 " + nonEmptyCount + " 项含缓存（未计回收站）");
+                Color accent = n > 0 ? Color.FromArgb(0, 120, 212) : Color.FromArgb(99, 102, 241);
+                cardClean.SetData(titleText, valText, subText, accent);
+            }
+            lbStatus.Text = "已勾选 " + n + " 项，预计可释放 " + Fmt(checkedSum) + "（被占用文件会自动跳过；右键可打开目录）";
         }
 
         private void UpdateDisk()
@@ -764,12 +1079,31 @@ namespace DiskCacheCheck
                 DriveInfo d = new DriveInfo(systemDriveLetter);
                 long total = d.TotalSize;
                 long free = d.TotalFreeSpace;
-                double pct = 100.0 * free / total;
-                lbDisk.Text = systemDriveLetter + " 盘：" + Fmt(total) + " 总容量 / " + Fmt(free) + " 可用（" + pct.ToString("0") + "%）";
+                long used = Math.Max(0, total - free);
+                double freePct = total > 0 ? (100.0 * free / total) : 0;
+                double usedPct = total > 0 ? (100.0 * used / total) : 0;
+                lastDiskUsedPct = usedPct;
+
+                Color usageColor = GetDiskUsageColor(usedPct);
+                if (cardDisk != null)
+                {
+                    cardDisk.SetData(systemDriveLetter + " 盘总容量", Fmt(total),
+                        "已用 " + Fmt(used) + "（" + usedPct.ToString("0") + "%）", usageColor);
+                }
+                if (cardFree != null)
+                {
+                    cardFree.SetData("剩余可用空间", Fmt(free),
+                        "可用占比 " + freePct.ToString("0") + "%", Color.FromArgb(16, 185, 129));
+                }
+                if (!busy)
+                {
+                    RestoreDiskGauge();
+                }
             }
             catch (Exception ex)
             {
-                lbDisk.Text = "读取 " + systemDriveLetter + " 盘信息失败：" + ex.Message;
+                if (cardDisk != null)
+                    cardDisk.SetData(systemDriveLetter + " 盘信息", "读取失败", ex.Message, Color.FromArgb(239, 68, 68));
             }
         }
 
@@ -808,6 +1142,9 @@ namespace DiskCacheCheck
             cancelRequested = false;
             SetBusy(true);
             lbStatus.Text = "正在扫描，请稍候（大目录可能需要 1-2 分钟，可随时点「取消操作」）…";
+            if (progressBar != null) progressBar.SetProgress(2, Color.FromArgb(14, 165, 233));
+            if (gauge != null) gauge.SetState(0, "0%", "扫描中", Color.FromArgb(14, 165, 233));
+            if (cardClean != null) cardClean.SetData("发现安全可清理", "扫描中…", "正在统计各项占用", Color.FromArgb(14, 165, 233));
 
             Thread t = new Thread(delegate()
             {
@@ -840,6 +1177,9 @@ namespace DiskCacheCheck
                         {
                             cap.Row.SubItems[1].Text = cap.Size > 0 ? Fmt(cap.Size) : "空";
                         }
+                        double pct = items.Count > 0 ? (100.0 * curIdx / items.Count) : 100.0;
+                        if (progressBar != null) progressBar.SetProgress(pct, Color.FromArgb(14, 165, 233));
+                        if (gauge != null) gauge.SetState(pct, pct.ToString("0") + "%", "扫描中", Color.FromArgb(14, 165, 233));
                         lbStatus.Text = "正在扫描（" + curIdx + "/" + items.Count + "）：" + cap.Name;
                     });
                 }
@@ -851,6 +1191,12 @@ namespace DiskCacheCheck
                     busy = false;
                     SetBusy(false);
                     RebuildListView();
+                    RestoreDiskGauge();
+                    if (progressBar != null)
+                    {
+                        progressBar.SetProgress(finalCancelled ? 0 : 100,
+                            finalCancelled ? Color.FromArgb(203, 213, 225) : Color.FromArgb(16, 185, 129));
+                    }
                     if (finalCancelled)
                     {
                         AppendLog("扫描已取消。");
@@ -965,11 +1311,14 @@ namespace DiskCacheCheck
             cancelRequested = false;
             SetBusy(true);
             lbStatus.Text = "正在清理…";
+            if (progressBar != null) progressBar.SetProgress(2, Color.FromArgb(16, 185, 129));
+            if (gauge != null) gauge.SetState(0, "0%", "清理中", Color.FromArgb(16, 185, 129));
 
             Thread t = new Thread(delegate()
             {
                 long freed = 0;
                 bool wasCancelled = false;
+                int doneCount = 0;
 
                 foreach (CleanItem it in sel)
                 {
@@ -989,6 +1338,8 @@ namespace DiskCacheCheck
                     long d = delta;
                     string nm = cap.Name;
                     bool cancelledMidItem = cancelRequested;
+                    doneCount++;
+                    int curDone = doneCount;
 
                     SafeBeginInvoke(delegate
                     {
@@ -996,6 +1347,9 @@ namespace DiskCacheCheck
                         {
                             cap.Row.SubItems[1].Text = cap.Size > 0 ? Fmt(cap.Size) : "空";
                         }
+                        double pct = sel.Count > 0 ? (100.0 * curDone / sel.Count) : 100.0;
+                        if (progressBar != null) progressBar.SetProgress(pct, Color.FromArgb(16, 185, 129));
+                        if (gauge != null) gauge.SetState(pct, pct.ToString("0") + "%", "清理中", Color.FromArgb(16, 185, 129));
                         string suffix = cancelledMidItem
                             ? "（已中断）"
                             : (cap.Size > 0 ? "（剩余 " + Fmt(cap.Size) + " 被占用或跳过）" : "");
@@ -1036,6 +1390,11 @@ namespace DiskCacheCheck
                     SetBusy(false);
                     UpdateDisk();
                     UpdateTotals();
+                    if (progressBar != null)
+                    {
+                        progressBar.SetProgress(finalCancelled ? 0 : 100,
+                            finalCancelled ? Color.FromArgb(203, 213, 225) : Color.FromArgb(16, 185, 129));
+                    }
                     if (finalCancelled)
                     {
                         AppendLog("清理已取消，本次已释放约 " + Fmt(freedFinal) + "。");
