@@ -1,0 +1,16 @@
+# Compiled binaries (published via GitHub Releases instead of git history)
+*.exe
+*.pdb
+*.dll
+
+# Logs & temporary files
+*.log
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# IDE / Editor folders
+.vs/
+.vscode/
+bin/
+obj/
