@@ -17,7 +17,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Compile DiskCacheCheck.exe
+      - name: Compile CDriveCleaner.exe
         shell: powershell
         run: |
           $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
@@ -25,20 +25,20 @@ jobs:
             /win32icon:icon\app.ico `
             /win32manifest:src\app.manifest `
             /r:System.Windows.Forms.dll /r:System.Drawing.dll `
-            /out:"DiskCacheCheck.exe" `
+            /out:"CDriveCleaner.exe" `
             src\DiskCacheCheck.cs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          $hash = (Get-FileHash -Algorithm SHA256 "DiskCacheCheck.exe").Hash
-          "$hash  DiskCacheCheck.exe" | Out-File -Encoding ascii "SHA256SUMS.txt"
+          $hash = (Get-FileHash -Algorithm SHA256 "CDriveCleaner.exe").Hash
+          "$hash  CDriveCleaner.exe" | Out-File -Encoding ascii "SHA256SUMS.txt"
           Get-Content "SHA256SUMS.txt"
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DiskCacheCheck-Windows
+          name: CDriveCleaner-Windows
           path: |
-            DiskCacheCheck.exe
+            CDriveCleaner.exe
             SHA256SUMS.txt
 
       - name: Publish GitHub Release
@@ -47,5 +47,5 @@ jobs:
         with:
           generate_release_notes: true
           files: |
-            DiskCacheCheck.exe
+            CDriveCleaner.exe
             SHA256SUMS.txt
